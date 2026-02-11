@@ -1,0 +1,141 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  name      String?
+  imageUrl  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  accounts  Account[]
+  threads   Thread[]
+  messages  Message[]
+  
+  // AI Relations
+  summaries AI_Summary[]
+  categories AI_Category[]
+}
+
+model Account {
+  id                    String   @id @default(uuid())
+  userId                String
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emailAddress          String
+  provider              String   // "aurinko" or "nylas" or "google"
+  accessToken           String   // Encrypted at application level before storage
+  refreshToken          String?  // Encrypted 
+  nextSyncToken         String?
+  tokenExpiry           DateTime?
+  scope                 String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  
+  syncState             SyncState?
+}
+
+model SyncState {
+  id            String   @id @default(uuid())
+  accountId     String   @unique
+  account       Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  lastHistoryId String?
+  lastSyncedAt  DateTime @default(now())
+}
+
+model Thread {
+  id                String   @id @default(uuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  providerThreadId  String
+  subject           String?
+  snippet           String?
+  lastMessageAt     DateTime?
+  isRead            Boolean  @default(false)
+  isStarred         Boolean  @default(false)
+  folder            String   @default("inbox") // inbox, sent, trash, archive
+  
+  // AI Categorization
+  category          String?  // "primary", "social", "promotions", "updates"
+  categoryConfidence Float?
+  
+  messages          Message[]
+  summary           AI_Summary?
+  
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([userId, providerThreadId])
+  @@index([userId, folder])
+  @@index([userId, category])
+}
+
+model Message {
+  id                String   @id @default(uuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  threadId          String
+  thread            Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  
+  providerMessageId String
+  fromName          String?
+  fromEmail         String
+  to                String[] // Array of emails
+  cc                String[]
+  bcc               String[]
+  subject           String?
+  body              String?  // HTML content
+  bodyText          String?  // Plain text (for embedding)
+  snippet           String?
+  
+  date              DateTime
+  isRead            Boolean  @default(false)
+  isDraft           Boolean  @default(false)
+  
+  // Vector Link (Pinecone IDs stored here or looked up by messageId)
+  hasEmbeddings     Boolean  @default(false)
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([userId, providerMessageId])
+  @@index([threadId])
+}
+
+model AI_Summary {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  threadId  String   @unique
+  thread    Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  
+  summaryText String // Bullet points
+  actionItems String[]
+  suggestedReply String?
+  
+  createdAt DateTime @default(now())
+}
+
+model AI_Category {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Can be tied to thread or message logic, usually thread
+  providerThreadId String
+  
+  predictedLabel String
+  confidence     Float
+  userOverride   String? // If user moves it
+  
+  createdAt DateTime @default(now())
+}
